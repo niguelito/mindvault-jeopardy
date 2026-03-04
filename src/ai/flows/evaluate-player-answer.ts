@@ -24,12 +24,6 @@ const EvaluatePlayerAnswerOutputSchema = z.object({
 });
 export type EvaluatePlayerAnswerOutput = z.infer<typeof EvaluatePlayerAnswerOutputSchema>;
 
-export async function evaluatePlayerAnswer(
-  input: EvaluatePlayerAnswerInput
-): Promise<EvaluatePlayerAnswerOutput> {
-  return evaluatePlayerAnswerFlow(input);
-}
-
 const evaluatePlayerAnswerPrompt = ai.definePrompt({
   name: 'evaluatePlayerAnswerPrompt',
   input: {schema: EvaluatePlayerAnswerInputSchema},
@@ -55,3 +49,9 @@ const evaluatePlayerAnswerFlow = ai.defineFlow(
     return output!;
   }
 );
+
+export async function evaluatePlayerAnswer(
+  input: EvaluatePlayerAnswerInput
+): Promise<EvaluatePlayerAnswerOutput> {
+  return evaluatePlayerAnswerFlow(input);
+}

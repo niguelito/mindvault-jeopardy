@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { Category, Question } from "@/types/game";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { evaluatePlayerAnswer } from "@/ai/flows/evaluate-player-answer";
 import { Loader2, Send, CheckCircle2, XCircle, Clock } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/use-toast";
 
 interface QuestionModalProps {
   category: Category;
@@ -22,6 +23,46 @@ export function QuestionModal({ category, question, onResult, onClose }: Questio
   const [result, setResult] = useState<{ isCorrect: boolean; reasoning: string } | null>(null);
   const [timeLeft, setTimeLeft] = useState(15);
   const inputRef = useRef<HTMLInputElement>(null);
+  const { toast } = useToast();
+  
+  // Use a ref to keep track of the current answer to avoid stale closures in the timer
+  const answerRef = useRef(answer);
+  useEffect(() => {
+    answerRef.current = answer;
+  }, [answer]);
+
+  const handleSubmit = useCallback(async (isTimeout = false) => {
+    if (isEvaluating || result) return;
+    
+    setIsEvaluating(true);
+    const submittedAnswer = isTimeout ? "" : answerRef.current;
+    
+    try {
+      if (isTimeout || !submittedAnswer.trim()) {
+        const timeoutResult = { 
+          isCorrect: false, 
+          reasoning: isTimeout ? "Time ran out!" : "No answer provided." 
+        };
+        setResult(timeoutResult);
+        setTimeout(() => onResult(false, question.value), 3000);
+      } else {
+        const evaluation = await evaluatePlayerAnswer({
+          playerAnswer: submittedAnswer,
+          correctAnswer: question.answer,
+        });
+        setResult(evaluation);
+        setTimeout(() => onResult(evaluation.isCorrect, question.value), 3500);
+      }
+    } catch (error) {
+      console.error("Evaluation failed", error);
+      toast({
+        variant: "destructive",
+        title: "Evaluation Error",
+        description: "Something went wrong while checking your answer. Please try again.",
+      });
+      setIsEvaluating(false);
+    }
+  }, [isEvaluating, result, question.value, question.answer, onResult, toast]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -40,32 +81,7 @@ export function QuestionModal({ category, question, onResult, onClose }: Questio
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [result]);
-
-  const handleSubmit = async (isTimeout = false) => {
-    if (isEvaluating || result) return;
-    
-    setIsEvaluating(true);
-    
-    try {
-      if (isTimeout || !answer.trim()) {
-        const timeoutResult = { isCorrect: false, reasoning: "Time ran out or no answer provided." };
-        setResult(timeoutResult);
-        setTimeout(() => onResult(false, question.value), 3000);
-      } else {
-        const evaluation = await evaluatePlayerAnswer({
-          playerAnswer: answer,
-          correctAnswer: question.answer,
-        });
-        setResult(evaluation);
-        setTimeout(() => onResult(evaluation.isCorrect, question.value), 3500);
-      }
-    } catch (error) {
-      console.error("Evaluation failed", error);
-    } finally {
-      setIsEvaluating(false);
-    }
-  };
+  }, [result, handleSubmit]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/90 backdrop-blur-md animate-in fade-in zoom-in duration-300">
