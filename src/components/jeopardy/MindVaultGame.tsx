@@ -15,7 +15,7 @@ import { Play, RotateCcw, BrainCircuit, Settings2, Sparkles } from "lucide-react
 const STORAGE_KEY = "mindvault_custom_categories";
 const SETTINGS_KEY = "mindvault_prioritize_custom";
 
-// Helper to shuffle an array
+// Helper to shuffle an array using Fisher-Yates
 function shuffleArray<T>(array: T[]): T[] {
   const newArray = [...array];
   for (let i = newArray.length - 1; i > 0; i--) {
@@ -74,9 +74,11 @@ export function MindVaultGame() {
       const customSlice = shuffledCustom.slice(0, 5);
       const remainingNeeded = 5 - customSlice.length;
       const defaultSlice = shuffledDefault.slice(0, remainingNeeded);
-      selected = [...customSlice, ...defaultSlice];
+      
+      // Merge and shuffle the final set so custom ones aren't always in the first columns
+      selected = shuffleArray([...customSlice, ...defaultSlice]);
     } else {
-      // Mix and match randomly
+      // Mix and match randomly from the entire pool
       const allPool = shuffleArray([...customCategories, ...JEOPARDY_DATA]);
       selected = allPool.slice(0, 5);
     }
