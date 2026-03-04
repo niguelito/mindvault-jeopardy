@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { JEOPARDY_DATA } from "@/lib/game-data";
 import { Category, Question } from "@/types/game";
 import { GameBoard } from "./GameBoard";
@@ -8,9 +8,22 @@ import { ScoreBoard } from "./ScoreBoard";
 import { QuestionModal } from "./QuestionModal";
 import { CustomCategoryManager } from "./CustomCategoryManager";
 import { Button } from "@/components/ui/button";
-import { Play, RotateCcw, BrainCircuit, Settings2 } from "lucide-react";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import { Play, RotateCcw, BrainCircuit, Settings2, Sparkles } from "lucide-react";
 
 const STORAGE_KEY = "mindvault_custom_categories";
+const SETTINGS_KEY = "mindvault_prioritize_custom";
+
+// Helper to shuffle an array
+function shuffleArray<T>(array: T[]): T[] {
+  const newArray = [...array];
+  for (let i = newArray.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [newArray[i], newArray[j]] = [newArray[j], newArray[i]];
+  }
+  return newArray;
+}
 
 export function MindVaultGame() {
   const [gameStarted, setGameStarted] = useState(false);
@@ -19,16 +32,23 @@ export function MindVaultGame() {
   const [activeQuestion, setActiveQuestion] = useState<{ category: Category; question: Question } | null>(null);
   const [showManager, setShowManager] = useState(false);
   const [customCategories, setCustomCategories] = useState<Category[]>([]);
+  const [prioritizeCustom, setPrioritizeCustom] = useState(true);
+  const [activeData, setActiveData] = useState<Category[]>([]);
 
-  // Load custom categories from local storage
+  // Load state from local storage
   useEffect(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
+    const savedCats = localStorage.getItem(STORAGE_KEY);
+    if (savedCats) {
       try {
-        setCustomCategories(JSON.parse(saved));
+        setCustomCategories(JSON.parse(savedCats));
       } catch (e) {
         console.error("Failed to load custom categories", e);
       }
+    }
+
+    const savedSettings = localStorage.getItem(SETTINGS_KEY);
+    if (savedSettings !== null) {
+      setPrioritizeCustom(savedSettings === "true");
     }
   }, []);
 
@@ -37,7 +57,31 @@ export function MindVaultGame() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(newCategories));
   };
 
+  const handleTogglePrioritize = (checked: boolean) => {
+    setPrioritizeCustom(checked);
+    localStorage.setItem(SETTINGS_KEY, String(checked));
+  };
+
   const handleStartGame = () => {
+    // Determine active categories for this session
+    let selected: Category[] = [];
+    
+    const shuffledCustom = shuffleArray(customCategories);
+    const shuffledDefault = shuffleArray(JEOPARDY_DATA);
+
+    if (prioritizeCustom) {
+      // Take as many custom as possible (up to 5)
+      const customSlice = shuffledCustom.slice(0, 5);
+      const remainingNeeded = 5 - customSlice.length;
+      const defaultSlice = shuffledDefault.slice(0, remainingNeeded);
+      selected = [...customSlice, ...defaultSlice];
+    } else {
+      // Mix and match randomly
+      const allPool = shuffleArray([...customCategories, ...JEOPARDY_DATA]);
+      selected = allPool.slice(0, 5);
+    }
+
+    setActiveData(selected);
     setGameStarted(true);
     setShowManager(false);
   };
@@ -46,6 +90,7 @@ export function MindVaultGame() {
     setScore(0);
     setAnsweredQuestions(new Set());
     setGameStarted(false);
+    setActiveData([]);
   };
 
   const handleSelectQuestion = (category: Category, question: Question) => {
@@ -60,8 +105,6 @@ export function MindVaultGame() {
     }
   };
 
-  const activeData = [...JEOPARDY_DATA, ...customCategories].slice(0, 5); // Keep it to 5 categories for layout
-
   if (!gameStarted) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[70vh] text-center space-y-8 animate-in fade-in duration-700 max-w-4xl mx-auto">
@@ -73,29 +116,45 @@ export function MindVaultGame() {
             MindVault <span className="text-primary">Jeopardy</span>
           </h1>
           <p className="text-xl text-muted-foreground max-w-lg mx-auto">
-            Test your knowledge across diverse categories or create your own custom challenge vault.
+            Test your knowledge with randomized categories or create your own custom challenge vault.
           </p>
         </div>
 
         {!showManager ? (
-          <div className="flex flex-col sm:flex-row gap-4">
-            <Button 
-              size="lg" 
-              onClick={handleStartGame} 
-              className="h-16 px-12 rounded-2xl text-xl font-bold bg-primary hover:bg-primary/90 shadow-xl shadow-primary/20 transition-all hover:scale-105"
-            >
-              <Play className="w-6 h-6 mr-2 fill-current" />
-              START GAME
-            </Button>
-            <Button 
-              size="lg" 
-              variant="outline"
-              onClick={() => setShowManager(true)} 
-              className="h-16 px-8 rounded-2xl text-xl font-bold border-accent/20 text-accent hover:bg-accent/10 transition-all"
-            >
-              <Settings2 className="w-6 h-6 mr-2" />
-              MANAGE VAULT
-            </Button>
+          <div className="flex flex-col items-center gap-6">
+            <div className="flex flex-col sm:flex-row gap-4">
+              <Button 
+                size="lg" 
+                onClick={handleStartGame} 
+                className="h-16 px-12 rounded-2xl text-xl font-bold bg-primary hover:bg-primary/90 shadow-xl shadow-primary/20 transition-all hover:scale-105"
+              >
+                <Play className="w-6 h-6 mr-2 fill-current" />
+                START GAME
+              </Button>
+              <Button 
+                size="lg" 
+                variant="outline"
+                onClick={() => setShowManager(true)} 
+                className="h-16 px-8 rounded-2xl text-xl font-bold border-accent/20 text-accent hover:bg-accent/10 transition-all"
+              >
+                <Settings2 className="w-6 h-6 mr-2" />
+                MANAGE VAULT
+              </Button>
+            </div>
+
+            <div className="flex items-center space-x-3 bg-secondary/20 p-4 rounded-2xl border border-primary/10">
+              <Sparkles className="w-5 h-5 text-accent" />
+              <div className="flex items-center space-x-2">
+                <Switch 
+                  id="prioritize-mode" 
+                  checked={prioritizeCustom} 
+                  onCheckedChange={handleTogglePrioritize}
+                />
+                <Label htmlFor="prioritize-mode" className="text-sm font-bold uppercase tracking-wider cursor-pointer">
+                  Prioritize Custom Vaults
+                </Label>
+              </div>
+            </div>
           </div>
         ) : (
           <div className="w-full space-y-6">
