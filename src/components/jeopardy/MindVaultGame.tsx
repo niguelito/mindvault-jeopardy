@@ -1,22 +1,45 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { JEOPARDY_DATA } from "@/lib/game-data";
 import { Category, Question } from "@/types/game";
 import { GameBoard } from "./GameBoard";
 import { ScoreBoard } from "./ScoreBoard";
 import { QuestionModal } from "./QuestionModal";
+import { CustomCategoryManager } from "./CustomCategoryManager";
 import { Button } from "@/components/ui/button";
-import { Play, RotateCcw, BrainCircuit } from "lucide-react";
+import { Play, RotateCcw, BrainCircuit, Settings2 } from "lucide-react";
+
+const STORAGE_KEY = "mindvault_custom_categories";
 
 export function MindVaultGame() {
   const [gameStarted, setGameStarted] = useState(false);
   const [score, setScore] = useState(0);
   const [answeredQuestions, setAnsweredQuestions] = useState<Set<string>>(new Set());
   const [activeQuestion, setActiveQuestion] = useState<{ category: Category; question: Question } | null>(null);
+  const [showManager, setShowManager] = useState(false);
+  const [customCategories, setCustomCategories] = useState<Category[]>([]);
+
+  // Load custom categories from local storage
+  useEffect(() => {
+    const saved = localStorage.getItem(STORAGE_KEY);
+    if (saved) {
+      try {
+        setCustomCategories(JSON.parse(saved));
+      } catch (e) {
+        console.error("Failed to load custom categories", e);
+      }
+    }
+  }, []);
+
+  const handleUpdateCustomCategories = (newCategories: Category[]) => {
+    setCustomCategories(newCategories);
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(newCategories));
+  };
 
   const handleStartGame = () => {
     setGameStarted(true);
+    setShowManager(false);
   };
 
   const handleResetGame = () => {
@@ -37,9 +60,11 @@ export function MindVaultGame() {
     }
   };
 
+  const activeData = [...JEOPARDY_DATA, ...customCategories].slice(0, 5); // Keep it to 5 categories for layout
+
   if (!gameStarted) {
     return (
-      <div className="flex flex-col items-center justify-center min-h-[70vh] text-center space-y-8 animate-in fade-in duration-700">
+      <div className="flex flex-col items-center justify-center min-h-[70vh] text-center space-y-8 animate-in fade-in duration-700 max-w-4xl mx-auto">
         <div className="space-y-4">
           <div className="inline-flex p-4 rounded-3xl bg-primary/10 border border-primary/20 mb-4">
             <BrainCircuit className="w-16 h-16 text-accent animate-pulse-accent" />
@@ -48,23 +73,46 @@ export function MindVaultGame() {
             MindVault <span className="text-primary">Jeopardy</span>
           </h1>
           <p className="text-xl text-muted-foreground max-w-lg mx-auto">
-            Test your knowledge across diverse categories. 
-            AI-powered judging recognizes synonyms and phrasing variations.
+            Test your knowledge across diverse categories or create your own custom challenge vault.
           </p>
         </div>
-        <Button 
-          size="lg" 
-          onClick={handleStartGame} 
-          className="h-16 px-12 rounded-2xl text-xl font-bold bg-primary hover:bg-primary/90 shadow-xl shadow-primary/20 transition-all hover:scale-105"
-        >
-          <Play className="w-6 h-6 mr-2 fill-current" />
-          START GAME
-        </Button>
+
+        {!showManager ? (
+          <div className="flex flex-col sm:flex-row gap-4">
+            <Button 
+              size="lg" 
+              onClick={handleStartGame} 
+              className="h-16 px-12 rounded-2xl text-xl font-bold bg-primary hover:bg-primary/90 shadow-xl shadow-primary/20 transition-all hover:scale-105"
+            >
+              <Play className="w-6 h-6 mr-2 fill-current" />
+              START GAME
+            </Button>
+            <Button 
+              size="lg" 
+              variant="outline"
+              onClick={() => setShowManager(true)} 
+              className="h-16 px-8 rounded-2xl text-xl font-bold border-accent/20 text-accent hover:bg-accent/10 transition-all"
+            >
+              <Settings2 className="w-6 h-6 mr-2" />
+              MANAGE VAULT
+            </Button>
+          </div>
+        ) : (
+          <div className="w-full space-y-6">
+            <CustomCategoryManager 
+              existingCategories={customCategories} 
+              onUpdate={handleUpdateCustomCategories} 
+            />
+            <Button variant="ghost" onClick={() => setShowManager(false)} className="text-muted-foreground">
+              Return to Menu
+            </Button>
+          </div>
+        )}
       </div>
     );
   }
 
-  const isGameOver = answeredQuestions.size === JEOPARDY_DATA.length * 5;
+  const isGameOver = answeredQuestions.size === activeData.length * 5;
 
   return (
     <div className="space-y-10 animate-in fade-in duration-500">
@@ -81,14 +129,16 @@ export function MindVaultGame() {
         
         <ScoreBoard score={score} />
         
-        <Button variant="outline" size="sm" onClick={handleResetGame} className="rounded-xl border-primary/20 hover:bg-primary/10">
-          <RotateCcw className="w-4 h-4 mr-2" />
-          Reset Game
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={handleResetGame} className="rounded-xl border-primary/20 hover:bg-primary/10">
+            <RotateCcw className="w-4 h-4 mr-2" />
+            Quit Game
+          </Button>
+        </div>
       </div>
 
       <GameBoard 
-        data={JEOPARDY_DATA} 
+        data={activeData} 
         answeredIds={answeredQuestions} 
         onSelect={handleSelectQuestion} 
       />
