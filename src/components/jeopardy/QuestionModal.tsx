@@ -1,14 +1,11 @@
 "use client";
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { Category, Question } from "@/types/game";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Progress } from "@/components/ui/progress";
-import { evaluatePlayerAnswer } from "@/ai/flows/evaluate-player-answer";
-import { Loader2, Send, CheckCircle2, XCircle, Clock } from "lucide-react";
+import { Clock, Eye, CheckCircle2, XCircle, AlertCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useToast } from "@/hooks/use-toast";
 
 interface QuestionModalProps {
   category: Category;
@@ -18,62 +15,26 @@ interface QuestionModalProps {
 }
 
 export function QuestionModal({ category, question, onResult, onClose }: QuestionModalProps) {
-  const [answer, setAnswer] = useState("");
-  const [isEvaluating, setIsEvaluating] = useState(false);
-  const [result, setResult] = useState<{ isCorrect: boolean; reasoning: string } | null>(null);
+  const [isRevealed, setIsRevealed] = useState(false);
   const [timeLeft, setTimeLeft] = useState(15);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const { toast } = useToast();
-  
-  // Use a ref to keep track of the current answer to avoid stale closures in the timer
-  const answerRef = useRef(answer);
-  useEffect(() => {
-    answerRef.current = answer;
-  }, [answer]);
+  const [isDone, setIsDone] = useState(false);
 
-  const handleSubmit = useCallback(async (isTimeout = false) => {
-    if (isEvaluating || result) return;
-    
-    setIsEvaluating(true);
-    const submittedAnswer = isTimeout ? "" : answerRef.current;
-    
-    try {
-      if (isTimeout || !submittedAnswer.trim()) {
-        const timeoutResult = { 
-          isCorrect: false, 
-          reasoning: isTimeout ? "Time ran out!" : "No answer provided." 
-        };
-        setResult(timeoutResult);
-        setTimeout(() => onResult(false, question.value), 3000);
-      } else {
-        const evaluation = await evaluatePlayerAnswer({
-          playerAnswer: submittedAnswer,
-          correctAnswer: question.answer,
-        });
-        setResult(evaluation);
-        setTimeout(() => onResult(evaluation.isCorrect, question.value), 3500);
-      }
-    } catch (error) {
-      console.error("Evaluation failed", error);
-      toast({
-        variant: "destructive",
-        title: "Evaluation Error",
-        description: "Something went wrong while checking your answer. Please try again.",
-      });
-      setIsEvaluating(false);
-    }
-  }, [isEvaluating, result, question.value, question.answer, onResult, toast]);
+  const handleTimeout = useCallback(() => {
+    if (isDone) return;
+    setIsRevealed(true);
+    setIsDone(true);
+    // Auto-fail on timeout after a brief delay so they see the answer
+    setTimeout(() => onResult(false, question.value), 2000);
+  }, [isDone, question.value, onResult]);
 
   useEffect(() => {
-    inputRef.current?.focus();
-    
-    if (result) return;
+    if (isRevealed || isDone) return;
 
     const timer = setInterval(() => {
       setTimeLeft((prev) => {
         if (prev <= 1) {
           clearInterval(timer);
-          handleSubmit(true); // Auto-fail on timeout
+          handleTimeout();
           return 0;
         }
         return prev - 1;
@@ -81,75 +42,97 @@ export function QuestionModal({ category, question, onResult, onClose }: Questio
     }, 1000);
 
     return () => clearInterval(timer);
-  }, [result, handleSubmit]);
+  }, [isRevealed, isDone, handleTimeout]);
+
+  const handleJudge = (isCorrect: boolean) => {
+    if (isDone) return;
+    setIsDone(true);
+    onResult(isCorrect, question.value);
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/90 backdrop-blur-md animate-in fade-in zoom-in duration-300">
       <div className="w-full max-w-2xl bg-card border-2 border-primary/30 rounded-3xl shadow-2xl overflow-hidden">
+        {/* Header */}
         <div className="bg-primary px-8 py-4 flex justify-between items-center">
           <span className="font-bold tracking-widest text-primary-foreground uppercase">{category.title}</span>
           <span className="bg-background/20 px-3 py-1 rounded-full text-sm font-bold text-accent">${question.value}</span>
         </div>
 
         <div className="p-10 flex flex-col items-center text-center space-y-8">
+          {/* Timer */}
           <div className="w-full space-y-2">
             <div className="flex justify-between items-center text-xs font-medium text-muted-foreground uppercase tracking-widest mb-1">
-              <span className="flex items-center gap-1"><Clock className="w-3 h-3"/> Timer</span>
+              <span className="flex items-center gap-1">
+                <Clock className="w-3 h-3"/> {isRevealed ? "Judge your answer" : "Time to think"}
+              </span>
               <span>{timeLeft}s</span>
             </div>
-            <Progress value={(timeLeft / 15) * 100} className="h-1.5 bg-secondary" />
+            <Progress 
+              value={(timeLeft / 15) * 100} 
+              className={cn(
+                "h-1.5 bg-secondary transition-all",
+                timeLeft < 5 && !isRevealed ? "bg-destructive/20 [&>div]:bg-destructive" : ""
+              )} 
+            />
           </div>
 
-          <h2 className="text-3xl font-headline font-semibold leading-tight text-foreground">
-            {question.question}
-          </h2>
+          {/* Question Text */}
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground font-bold uppercase tracking-[0.2em]">The Clue</p>
+            <h2 className="text-3xl font-headline font-semibold leading-tight text-foreground">
+              {question.question}
+            </h2>
+          </div>
 
-          {!result ? (
-            <form 
-              onSubmit={(e) => { e.preventDefault(); handleSubmit(); }}
-              className="w-full space-y-4"
-            >
-              <div className="relative">
-                <Input
-                  ref={inputRef}
-                  value={answer}
-                  onChange={(e) => setAnswer(e.target.value)}
-                  placeholder="Type your answer..."
-                  className="h-16 text-xl px-6 rounded-2xl bg-secondary/50 border-primary/20 focus:border-accent focus:ring-accent/20 transition-all text-center"
-                  disabled={isEvaluating}
-                />
-              </div>
+          {!isRevealed ? (
+            <div className="w-full pt-4">
               <Button 
-                type="submit" 
+                onClick={() => setIsRevealed(true)}
                 size="lg" 
-                className="w-full h-14 rounded-2xl font-bold text-lg bg-primary hover:bg-primary/90 transition-all"
-                disabled={isEvaluating}
+                className="w-full h-20 rounded-2xl font-black text-xl bg-primary hover:bg-primary/90 shadow-xl shadow-primary/20 transition-all hover:scale-[1.02] active:scale-95"
               >
-                {isEvaluating ? (
-                  <Loader2 className="w-6 h-6 animate-spin mr-2" />
-                ) : (
-                  <Send className="w-5 h-5 mr-2" />
-                )}
-                SUBMIT ANSWER
+                <Eye className="w-6 h-6 mr-3" />
+                REVEAL ANSWER
               </Button>
-            </form>
+              <p className="mt-4 text-xs text-muted-foreground animate-pulse">
+                Click reveal once you have your answer ready
+              </p>
+            </div>
           ) : (
-            <div className={cn(
-              "w-full p-6 rounded-2xl border-2 flex flex-col items-center animate-in slide-in-from-bottom-4 duration-500",
-              result.isCorrect ? "bg-green-500/10 border-green-500/30 text-green-400" : "bg-destructive/10 border-destructive/30 text-destructive"
-            )}>
-              {result.isCorrect ? (
-                <CheckCircle2 className="w-12 h-12 mb-4 animate-bounce-light" />
-              ) : (
-                <XCircle className="w-12 h-12 mb-4" />
-              )}
-              <h3 className="text-2xl font-bold mb-2">
-                {result.isCorrect ? "CORRECT!" : "INCORRECT"}
-              </h3>
-              <p className="text-foreground/80 mb-4">{result.reasoning}</p>
-              <div className="text-sm font-medium uppercase tracking-widest text-muted-foreground">
-                Correct Answer: <span className="text-accent">{question.answer}</span>
+            <div className="w-full space-y-8 animate-in slide-in-from-bottom-4 duration-500">
+              {/* Answer Reveal Section */}
+              <div className="p-8 rounded-2xl bg-accent/5 border-2 border-accent/20 space-y-2">
+                <p className="text-xs text-accent font-bold uppercase tracking-widest">Correct Answer</p>
+                <p className="text-2xl font-bold text-foreground italic">"{question.answer}"</p>
               </div>
+
+              {/* Self Judging Buttons */}
+              {!isDone ? (
+                <div className="grid grid-cols-2 gap-4">
+                  <Button 
+                    variant="outline"
+                    onClick={() => handleJudge(true)}
+                    className="h-20 rounded-2xl border-green-500/30 bg-green-500/5 hover:bg-green-500/20 text-green-400 font-bold text-lg group transition-all"
+                  >
+                    <CheckCircle2 className="w-6 h-6 mr-2 group-hover:scale-110 transition-transform" />
+                    I GOT IT!
+                  </Button>
+                  <Button 
+                    variant="outline"
+                    onClick={() => handleJudge(false)}
+                    className="h-20 rounded-2xl border-destructive/30 bg-destructive/5 hover:bg-destructive/20 text-destructive font-bold text-lg group transition-all"
+                  >
+                    <XCircle className="w-6 h-6 mr-2 group-hover:scale-110 transition-transform" />
+                    I MISSED IT
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-center gap-2 text-muted-foreground animate-pulse">
+                  <AlertCircle className="w-4 h-4" />
+                  <span>Recording result...</span>
+                </div>
+              )}
             </div>
           )}
         </div>
